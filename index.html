@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>我的本地工作台</title>
+    <link rel="icon" href="data:,">
+    <style>
+        :root { --primary: #4F46E5; --bg: #F3F4F6; --surface: #FFFFFF; --border: #E5E7EB; --text: #1F2937; --sidebar-bg: #F9FAFB; }
+        body { font-family: -apple-system, sans-serif; background: var(--bg); color: var(--text); margin: 0; display: flex; height: 100vh; overflow: hidden; box-sizing: border-box; }
+        
+        /* 侧边栏与布局 */
+        .sidebar { background: var(--sidebar-bg); border-right: 1px solid var(--border); width: 220px; display: flex; flex-direction: column; transition: 0.3s; overflow-y: auto; position: relative; }
+        .sidebar.collapsed { margin-left: -220px; }
+        .sidebar-header { padding: 15px 20px; font-weight: bold; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; color: var(--primary); }
+        .sidebar-item { padding: 10px 20px; display: flex; align-items: center; justify-content: space-between; cursor: pointer; transition: 0.2s; }
+        .sidebar-item:hover { background: #E5E7EB; }
+        .sidebar-item-left { display: flex; align-items: center; gap: 10px; }
+        .folder-title { padding: 10px 20px; font-weight: bold; cursor: pointer; display: flex; align-items: center; gap: 5px; color: #4B5563; }
+        .date-del-btn { background: none; border:none; opacity: 0.3; cursor: pointer; }
+        .date-del-btn:hover { opacity: 1; color: #EF4444; }
+        
+        /* 新增：新建按钮吸底效果 */
+        .add-date-wrapper {
+            position: sticky;
+            bottom: 0;
+            background: var(--sidebar-bg); /* 与侧边栏底色一致，遮盖滑过的列表 */
+            padding: 10px 0 20px 0;
+            z-index: 10;
+            display: flex;
+            justify-content: center;
+            box-shadow: 0 -10px 15px -10px rgba(0,0,0,0.05); /* 增加一点上方阴影，提升层次感 */
+        }
+        .add-date-btn { 
+            width: calc(100% - 40px);
+            padding: 8px; 
+            background: var(--surface); 
+            border: 1px dashed var(--primary); 
+            color: var(--primary); 
+            border-radius: 4px; 
+            cursor: pointer; 
+            font-size: 0.9em;
+            transition: 0.2s;
+        }
+        .add-date-btn:hover { background: #EEF2FF; }
+
+        .show-sidebar-btn { position: absolute; top: 15px; left: 15px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; cursor: pointer; z-index: 90; display: none; }
+
+        /* 主内容区 */
+        .main-content { flex: 1; padding: 20px; display: flex; gap: 20px; overflow-x: auto; background: var(--bg); }
+        .panel { background: var(--surface); border-radius: 12px; padding: 20px; flex: 1; min-width: 350px; display: flex; flex-direction: column; box-shadow: 0 4px 6px rgba(0,0,0,0.1); overflow: hidden; }
+        h2 { margin-top: 0; color: var(--primary); border-bottom: 2px solid var(--border); padding-bottom: 10px; font-size: 1.1rem; display: flex; justify-content: space-between; }
+        
+        .input-group { display: flex; gap: 8px; margin-bottom: 15px; }
+        input { padding: 8px; border: 1px solid var(--border); border-radius: 4px; outline: none; }
+        input[type="text"] { flex: 1; }
+        button { cursor: pointer; background: var(--primary); color: white; border: none; padding: 8px 12px; border-radius: 4px; transition: 0.2s; white-space: nowrap; }
+        button:hover { filter: brightness(1.1); }
+        
+        .list-container { flex: 1; overflow-y: auto; padding-right: 5px; }
+        .item { display: flex; flex-direction: column; padding: 12px 10px; border-bottom: 1px solid var(--border); gap: 6px; }
+        .item-main-row { display: flex; align-items: center; gap: 10px; width: 100%; }
+        .completed { opacity: 0.6; background: #f9f9f9; }
+        .completed .item-main-row span { text-decoration: line-through; }
+        .completed-info { font-size: 0.85em; color: #059669; margin-left: 24px; padding: 4px 8px; background: #D1FAE5; border-radius: 4px; border-left: 3px solid #10B981; }
+        a.link-btn { color: var(--primary); text-decoration: none; font-weight: bold; font-size: 0.9em; background: #EEF2FF; padding: 2px 6px; border-radius: 4px;}
+        a.link-btn:hover { text-decoration: underline; background: #E0E7FF;}
+
+        /* 拖拽相关样式 */
+        .draggable-item { cursor: grab; }
+        .draggable-item:active { cursor: grabbing; }
+        .drag-handle { color: #9CA3AF; cursor: grab; user-select: none; font-size: 1.2em; }
+        .dragging { opacity: 0.4; background-color: #F3F4F6; }
+        .drag-over { border-top: 3px solid var(--primary); background-color: #EEF2FF; }
+        
+        /* 复盘板块样式 */
+        .summary-section { margin-top: 15px; padding-top: 15px; border-top: 2px dashed var(--border); }
+        .summary-box { background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 8px; padding: 12px; position: relative; }
+        .summary-box h4 { margin: 0 0 8px 0; font-size: 0.9rem; color: #1E40AF; display: flex; align-items: center; gap: 5px; }
+        .summary-content { font-size: 0.95rem; line-height: 1.5; color: #1E3A8A; white-space: pre-wrap; word-break: break-all; }
+        .summary-trigger { background: #EEF2FF; border: 1px dashed var(--primary); color: var(--primary); padding: 15px; border-radius: 8px; text-align: center; cursor: pointer; transition: 0.2s; }
+        .summary-trigger:hover { background: #E0E7FF; }
+
+        /* 按钮与弹窗 */
+        .btn-group { display: flex; gap: 5px; }
+        .edit-btn { background: #F59E0B; font-size: 11px; padding: 4px 6px; }
+        .del-btn { background: #EF4444; font-size: 11px; padding: 4px 6px; }
+        .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center; }
+        .modal-content { background: var(--surface); padding: 20px; border-radius: 8px; width: 350px; display: flex; flex-direction: column; gap: 12px; }
+        .modal-input { padding: 10px; border: 1px solid var(--border); border-radius: 4px; width: 100%; box-sizing: border-box; }
+        textarea.modal-input { min-height: 100px; resize: vertical; }
+    </style>
+</head>
+<body>
+
+    <button class="show-sidebar-btn" id="btnShowSidebar" onclick="toggleSidebar()">☰ 打开目录</button>
+
+    <div class="sidebar" id="sidebar">
+        <div class="sidebar-header"><span>🗂️ 工作台目录</span><button onclick="toggleSidebar()">⬅</button></div>
+        <label class="sidebar-item"><div class="sidebar-item-left"><input type="checkbox" id="cb-tasks" checked onchange="updateView()"> 📅 日程规划</div></label>
+        <label class="sidebar-item"><div class="sidebar-item-left"><input type="checkbox" id="cb-notes" checked onchange="updateView()"> 📌 提醒事项</div></label>
+        <div class="sidebar-folder">
+            <div class="folder-title" onclick="toggleFolder('dailyFolder')"><span id="dailyFolderIcon">▼</span> 🕒 每日计划</div>
+            <div id="dailyFolder" style="display: flex; flex-direction: column;"></div>
+            
+            <div class="add-date-wrapper">
+                <button class="add-date-btn" onclick="createNewDate()">+ 新建日期计划</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="main-content" id="mainContent">
+        <div class="panel" id="panelTasks">
+            <h2>📅 日程规划</h2>
+            <div class="input-group">
+                <input type="text" id="taskInput" placeholder="新的挑战..." onkeypress="if(event.key==='Enter') addTask()">
+                <input type="datetime-local" id="taskDate">
+                <button onclick="addTask()">添加</button>
+            </div>
+            <div class="list-container" id="taskList"></div>
+        </div>
+
+        <div class="panel" id="panelNotes">
+            <h2>📌 提醒与链接</h2>
+            <div class="input-group" style="flex-direction: column; gap:5px;">
+                <input type="text" id="noteText" placeholder="备注文字..." onkeypress="if(event.key==='Enter') addNote()">
+                <div style="display:flex; gap:5px; width:100%;">
+                    <input type="text" id="noteLink" placeholder="URL链接..." onkeypress="if(event.key==='Enter') addNote()">
+                    <button onclick="addNote()">保存</button>
+                </div>
+            </div>
+            <div class="list-container" id="noteList"></div>
+        </div>
+    </div>
+
+    <div id="modalOverlay" class="modal-overlay">
+        <div class="modal-content" id="modalBody"></div>
+    </div>
+
+    <script>
+        let db = { tasks: [], notes: [], dailyPlans: {} };
+        let activeDailyDates = new Set();
+        let dragSrcIndex = null; 
+
+        async function loadData() {
+            const res = await fetch('/api/data');
+            db = await res.json();
+            
+            // 数据迁移逻辑
+            for (let date in db.dailyPlans) {
+                if (Array.isArray(db.dailyPlans[date])) {
+                    db.dailyPlans[date] = { items: db.dailyPlans[date], summary: "" };
+                }
+            }
+            if(!db.tasks) db.tasks = [];
+            if(!db.notes) db.notes = [];
+            
+            renderAll();
+        }
+
+        async function sync() { 
+            await fetch('/api/data', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(db) }); 
+            renderAll(); 
+        }
+
+        // ================= 完整拖拽逻辑 =================
+        function handleDragStart(e, index) { 
+            dragSrcIndex = index; 
+            e.target.classList.add('dragging'); 
+            e.dataTransfer.effectAllowed = 'move'; 
+            e.dataTransfer.setData('text/plain', index); 
+        }
+        function handleDragOver(e) { 
+            e.preventDefault(); 
+            e.dataTransfer.dropEffect = 'move'; 
+            const i = e.target.closest('.item'); 
+            if(i) i.classList.add('drag-over'); 
+        }
+        function handleDragLeave(e) { 
+            const i = e.target.closest('.item'); 
+            if(i) i.classList.remove('drag-over'); 
+        }
+        function handleDragEnd(e) { 
+            e.target.classList.remove('dragging'); 
+            document.querySelectorAll('.item').forEach(el => el.classList.remove('drag-over')); 
+        }
+        function handleDrop(e, targetIndex) { 
+            e.stopPropagation(); 
+            e.preventDefault(); 
+            const i = e.target.closest('.item'); 
+            if(i) i.classList.remove('drag-over'); 
+            if (dragSrcIndex !== null && dragSrcIndex !== targetIndex) { 
+                const draggedItem = db.notes.splice(dragSrcIndex, 1)[0]; 
+                db.notes.splice(targetIndex, 0, draggedItem); 
+                sync(); 
+            } 
+            return false; 
+        }
+
+        // ================= 核心渲染引擎 =================
+        function renderAll() {
+            // 渲染侧边栏
+            const folder = document.getElementById('dailyFolder'); folder.innerHTML = '';
+            Object.keys(db.dailyPlans).sort((a,b) => b.localeCompare(a)).forEach(date => {
+                const isChecked = activeDailyDates.has(date);
+                folder.insertAdjacentHTML('beforeend', `<label class="sidebar-item" style="padding-left: 35px;"><div class="sidebar-item-left"><input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleDateView('${date}')"> ${date}</div><button class="date-del-btn" onclick="deleteDatePlan('${date}', event)">✖</button></label>`);
+            });
+
+            // 渲染日程
+            const taskList = document.getElementById('taskList'); taskList.innerHTML = '';
+            [...db.tasks].sort((a,b) => (a.completed === b.completed ? new Date(a.date||'9999') - new Date(b.date||'9999') : (a.completed ? 1 : -1))).forEach(t => {
+                const info = t.completed ? `<div class="completed-info">✔ ${t.actualTime.replace('T',' ')} | ${t.thoughts || '无感想'}</div>` : '';
+                taskList.insertAdjacentHTML('beforeend', `<div class="item ${t.completed ? 'completed' : ''}"><div class="item-main-row"><input type="checkbox" ${t.completed?'checked':''} onchange="toggleTask(${t.id})"><span style="flex:1">${t.text}</span><small>${t.date?t.date.replace('T',' '):''}</small></div>${info}<div class="btn-group" style="margin-top:5px; justify-content:flex-end;"><button class="edit-btn" onclick="openEdit('task', ${t.id})">编辑</button><button class="del-btn" onclick="delTask(${t.id})">删除</button></div></div>`);
+            });
+
+            // 渲染提醒事项 (恢复拖拽与UI)
+            const noteList = document.getElementById('noteList'); 
+            noteList.innerHTML = '';
+            db.notes.forEach((n, index) => {
+                const div = document.createElement('div');
+                div.className = 'item draggable-item'; 
+                div.draggable = true;
+                
+                div.ondragstart = (e) => handleDragStart(e, index);
+                div.ondragover = handleDragOver;
+                div.ondragleave = handleDragLeave;
+                div.ondragend = handleDragEnd;
+                div.ondrop = (e) => handleDrop(e, index);
+                
+                let contentHtml = '';
+                if(n.text) contentHtml += `<span style="flex:1">${n.text}</span>`;
+                if(n.link) contentHtml += `<a href="${n.link}" target="_blank" class="link-btn" title="${n.link}">🔗打开链接</a>`;
+
+                div.innerHTML = `
+                    <div class="item-main-row" style="gap: 15px;">
+                        <span class="drag-handle" title="拖拽排序">☰</span>
+                        ${contentHtml}
+                    </div>
+                    <div class="btn-group" style="margin-top:5px; justify-content:flex-end;">
+                        <button class="edit-btn" onclick="openEdit('note', ${n.id})">编辑</button>
+                        <button class="del-btn" onclick="delNote(${n.id})">删除</button>
+                    </div>
+                `;
+                noteList.appendChild(div);
+            });
+
+            // 渲染每日计划面板 (包含复盘功能)
+            document.querySelectorAll('.daily-panel').forEach(el => el.remove());
+            const main = document.getElementById('mainContent');
+
+            // 修复时区Bug：使用本地时间计算今天日期
+            const nowLocal = new Date();
+            const todayStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+
+            Array.from(activeDailyDates).sort((a,b) => b.localeCompare(a)).forEach(date => {
+                const planData = db.dailyPlans[date];
+                const isPast = date < todayStr;
+                const allDone = planData.items.length > 0 && planData.items.every(i => i.completed);
+
+                main.insertAdjacentHTML('beforeend', `
+                    <div class="panel daily-panel">
+                        <h2><span>🕒 ${date} 计划</span></h2>
+                        <div class="input-group">
+                            <input type="time" id="time_${date}">
+                            <input type="text" id="input_${date}" placeholder="添加任务..." onkeypress="if(event.key==='Enter') addDailyItem('${date}')">
+                            <button onclick="addDailyItem('${date}')">添加</button>
+                        </div>
+                        <div class="list-container" id="list_${date}"></div>
+                        <div class="summary-section" id="summary_${date}"></div>
+                    </div>`);
+
+                const list = document.getElementById(`list_${date}`);
+                [...planData.items].sort((a,b) => (a.completed === b.completed ? (a.time||'24:00').localeCompare(b.time||'24:00') : (a.completed ? 1 : -1))).forEach(i => {
+                    const info = i.completed ? `<div class="completed-info">✔ ${i.actualTime} | ${i.thoughts || '无感想'}</div>` : '';
+                    list.insertAdjacentHTML('beforeend', `<div class="item ${i.completed?'completed':''}"><div class="item-main-row"><input type="checkbox" ${i.completed?'checked':''} onchange="toggleDailyItem('${date}', ${i.id})">${i.time?`<span class="time-badge">${i.time}</span>`:''} <span style="flex:1">${i.text}</span></div>${info}<div class="btn-group" style="margin-top:5px; justify-content:flex-end;"><button class="edit-btn" onclick="openEdit('daily', ${i.id}, '${date}')">编辑</button><button class="del-btn" onclick="delDailyItem('${date}', ${i.id})">删除</button></div></div>`);
+                });
+
+                // 渲染复盘区域
+                const sumArea = document.getElementById(`summary_${date}`);
+                if (planData.summary) {
+                    sumArea.innerHTML = `<div class="summary-box"><h4>📝 今日总复盘</h4><div class="summary-content">${planData.summary}</div><div class="btn-group" style="margin-top:8px; justify-content:flex-end;"><button class="edit-btn" onclick="openSummaryModal('${date}')">修改复盘</button></div></div>`;
+                } else if (allDone || isPast) {
+                    const msg = allDone ? "✨ 任务已全部达成！" : "⌛ 此日已过，计划未竟。";
+                    sumArea.innerHTML = `<div class="summary-trigger" onclick="openSummaryModal('${date}')"><strong>${msg}</strong><br><small>点击撰写今日总复盘</small></div>`;
+                }
+            });
+            updateView();
+        }
+
+        // ================= 弹窗逻辑 (编辑/完成/复盘) =================
+        function openModal(html) { document.getElementById('modalBody').innerHTML = html; document.getElementById('modalOverlay').style.display = 'flex'; }
+        function closeModal() { document.getElementById('modalOverlay').style.display = 'none'; renderAll(); }
+
+        function openEdit(type, id, date = null) {
+            let item;
+            if(type === 'task') item = db.tasks.find(x => x.id === id);
+            else if(type === 'note') item = db.notes.find(x => x.id === id);
+            else item = db.dailyPlans[date].items.find(x => x.id === id);
+
+            let fields = `<input type="text" id="editF1" class="modal-input" value="${item.text}">`;
+            if(type === 'task') fields += `<input type="datetime-local" id="editF2" class="modal-input" value="${item.date||''}">`;
+            if(type === 'note') fields += `<input type="text" id="editF2" class="modal-input" value="${item.link||''}" placeholder="URL链接">`;
+            if(type === 'daily') fields += `<input type="time" id="editF2" class="modal-input" value="${item.time||''}">`;
+
+            openModal(`<h3>✏️ 编辑内容</h3>${fields}<div class="modal-actions"><button class="cancel-btn" onclick="closeModal()">取消</button><button class="save-btn" onclick="saveEdit('${type}', ${id}, '${date}')">保存</button></div>`);
+        }
+
+        function saveEdit(type, id, date) {
+            const v1 = document.getElementById('editF1').value;
+            const v2 = document.getElementById('editF2').value;
+            let item;
+            if(type === 'task') { item = db.tasks.find(x => x.id === id); item.text = v1; item.date = v2; }
+            else if(type === 'note') { item = db.notes.find(x => x.id === id); item.text = v1; item.link = v2; }
+            else { item = db.dailyPlans[date].items.find(x => x.id === id); item.text = v1; item.time = v2; }
+            sync(); closeModal();
+        }
+
+        function toggleTask(id) {
+            const t = db.tasks.find(x => x.id === id);
+            if(t.completed) { t.completed = false; sync(); } 
+            else openCompleteModal('task', id);
+        }
+        function toggleDailyItem(date, id) {
+            const i = db.dailyPlans[date].items.find(x => x.id === id);
+            if(i.completed) { i.completed = false; sync(); } 
+            else openCompleteModal('daily', id, date);
+        }
+
+        function openCompleteModal(type, id, date) {
+            const now = new Date();
+            const timeStr = type === 'task' ? (new Date(now - now.getTimezoneOffset()*60000)).toISOString().slice(0, 16) : now.getHours().toString().padStart(2,'0')+':'+now.getMinutes().toString().padStart(2,'0');
+            openModal(`<h3>🎉 任务完成复盘</h3><label style="font-size:0.8rem; font-weight:bold;">实际完成时间</label><input type="${type==='task'?'datetime-local':'time'}" id="compTime" class="modal-input" value="${timeStr}"><label style="font-size:0.8rem; font-weight:bold;">完成感想</label><textarea id="compNote" class="modal-input" placeholder="感想 (选填)..."></textarea><div class="modal-actions"><button class="cancel-btn" onclick="closeModal()">稍后</button><button class="save-btn" onclick="saveComplete('${type}', ${id}, '${date}')">确定完成</button></div>`);
+        }
+
+        function saveComplete(type, id, date) {
+            const t = document.getElementById('compTime').value;
+            const n = document.getElementById('compNote').value;
+            if(!t) return alert('请选择完成时间');
+            let item = (type === 'task') ? db.tasks.find(x => x.id === id) : db.dailyPlans[date].items.find(x => x.id === id);
+            item.completed = true; item.actualTime = t; item.thoughts = n;
+            sync(); closeModal();
+        }
+
+        function openSummaryModal(date) {
+            const current = db.dailyPlans[date].summary || "";
+            openModal(`<h3>📝 今日总复盘 (${date})</h3><p style="font-size:0.8rem; color:#666;">回顾这一天的心路历程，哪怕计划没有完全达成也没关系。</p><textarea id="sumText" class="modal-input" placeholder="写下你的总结...">${current}</textarea><div class="modal-actions"><button class="cancel-btn" onclick="closeModal()">取消</button><button class="save-btn" onclick="saveSummary('${date}')">保存复盘</button></div>`);
+        }
+
+        function saveSummary(date) {
+            const txt = document.getElementById('sumText').value.trim();
+            db.dailyPlans[date].summary = txt;
+            sync(); closeModal();
+        }
+
+        // ================= 辅助操作逻辑 =================
+        function toggleSidebar() { document.getElementById('sidebar').classList.toggle('collapsed'); document.getElementById('btnShowSidebar').style.display = document.getElementById('sidebar').classList.contains('collapsed') ? 'block' : 'none'; }
+        function toggleFolder(id) { const el = document.getElementById(id); const icon = document.getElementById(id+'Icon'); const isHidden = el.style.display === 'none'; el.style.display = isHidden ? 'flex' : 'none'; icon.innerText = isHidden ? '▼' : '▶'; }
+        function toggleDateView(date) { if(activeDailyDates.has(date)) activeDailyDates.delete(date); else activeDailyDates.add(date); renderAll(); }
+        
+        // 修复时区Bug：新建日期时也使用本地时间获取默认值
+        function createNewDate() { 
+            const nowLocal = new Date();
+            const defaultDate = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+            const d = prompt("输入日期 (YYYY-MM-DD)", defaultDate); 
+            if(d) { if(!db.dailyPlans[d]) db.dailyPlans[d] = {items:[], summary:""}; activeDailyDates.add(d); sync(); } 
+        }
+        
+        function deleteDatePlan(date, e) { e.stopPropagation(); if(confirm(`彻底删除 ${date} 计划？`)) { delete db.dailyPlans[date]; activeDailyDates.delete(date); sync(); } }
+        function updateView() { document.getElementById('panelTasks').style.display = document.getElementById('cb-tasks').checked ? 'flex' : 'none'; document.getElementById('panelNotes').style.display = document.getElementById('cb-notes').checked ? 'flex' : 'none'; }
+        
+        function addTask() { const t = document.getElementById('taskInput').value.trim(); const d = document.getElementById('taskDate').value; if(t) { db.tasks.push({id:Date.now(), text:t, date:d, completed:false}); sync(); document.getElementById('taskInput').value=''; document.getElementById('taskDate').value='';} }
+        function delTask(id) { if(confirm('删除日程？')) { db.tasks = db.tasks.filter(x=>x.id!==id); sync(); } }
+        
+        function addNote() { const t = document.getElementById('noteText').value.trim(); let l = document.getElementById('noteLink').value.trim(); if(t||l) { if(l && !l.startsWith('http')) l = 'https://' + l; db.notes.unshift({id:Date.now(), text:t, link:l}); sync(); document.getElementById('noteText').value=''; document.getElementById('noteLink').value=''; } }
+        function delNote(id) { if(confirm('删除提醒？')) { db.notes = db.notes.filter(x=>x.id!==id); sync(); } }
+        
+        function addDailyItem(date) { const t = document.getElementById('input_'+date).value.trim(); const m = document.getElementById('time_'+date).value; if(t) { db.dailyPlans[date].items.push({id:Date.now(), text:t, time:m, completed:false}); sync(); } }
+        function delDailyItem(date, id) { if(confirm('删除计划？')) { db.dailyPlans[date].items = db.dailyPlans[date].items.filter(x=>x.id!==id); sync(); } }
+
+        loadData();
+    </script>
+</body>
+</html>
